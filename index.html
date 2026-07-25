@@ -464,6 +464,16 @@
       line-height: 1.6;
     }
 
+    .project-why {
+      font-size: 0.78rem;
+      color: var(--mid);
+      font-weight: 300;
+      font-style: italic;
+      line-height: 1.5;
+      margin-top: 0.6rem;
+      opacity: 0.85;
+    }
+
     .project-card.clickable {
       cursor: pointer;
     }
@@ -550,6 +560,45 @@
       line-height: 1.6;
       margin-bottom: 1.8rem;
       max-width: 60ch;
+    }
+
+    .architecture-summary {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.4rem 1.2rem;
+      margin-bottom: 1.8rem;
+      max-width: 60ch;
+    }
+
+    .arch-row {
+      display: flex;
+      gap: 1.2rem;
+      padding: 0.9rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .arch-row:last-child {
+      border-bottom: none;
+    }
+
+    .arch-label {
+      flex: 0 0 110px;
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--charcoal);
+      font-weight: 500;
+    }
+
+    .arch-value {
+      font-size: 0.82rem;
+      color: var(--mid);
+      font-weight: 300;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 600px) {
+      .arch-row { flex-direction: column; gap: 0.3rem; }
     }
 
     .evidence-gallery {
@@ -861,6 +910,7 @@
     <span class="hero-eyebrow">Portfolio &amp; CV</span>
     <h1 class="hero-name">Bea Christina<br><em>Cale</em></h1>
     <p class="hero-desc">3rd Year BS Information Technology student at Ateneo de Davao University — passionate about building thoughtful digital experiences.</p>
+    <p class="hero-desc">My focus is frontend development — building interfaces that make complex or messy data (schedules, scan logs, prototypes) easy to work with. I'm also comfortable working across the stack, with experience in Python and SQL backends and Java desktop applications.</p>
     <div class="hero-cta-row">
       <a href="#projects" class="hero-cta">View My Work</a>
       <a href="Bea_Christina_Cale_Resume.pdf" target="_blank" rel="noopener" class="hero-cta hero-cta-outline">View Resume</a>
@@ -908,52 +958,60 @@
   <h2 class="section-title reveal">Projects</h2>
 
   <div class="projects-grid">
-    <div class="project-card clickable reveal" onclick="openEvidence('schedule-builder')">
-      <span class="project-tag">Web Development · Tool</span>
-      <div class="project-name">Schedule Builder</div>
-      <p class="project-desc">A tool that turns pasted class schedules into a clean, accurate weekly calendar — with minimalist, colorful, coquette, and cute style options and a custom color picker.</p>
+    <div class="project-card clickable reveal" onclick="openEvidence('addu-nation')">
+      <span class="project-tag">Web Development · UI/UX</span>
+      <div class="project-name">ADDU Nation — Alumni Portal</div>
+      <p class="project-desc">A single-page alumni community platform for Ateneo de Davao University, built with AngularJS. Started as a Figma prototype ("Making Stories into Screens") and was fully built out into a working web app. Lets alumni connect, donate to causes, access academic documents, and explore careers, with an admin side for managing submissions and campaigns. Built as a PWA (service worker + manifest) — installable as an app, fully responsive, and works offline. Pure frontend showcase — no backend, so no data is actually saved.</p>
+      <p class="project-why">Why: wanted to see a Figma prototype through to a real, installable PWA — not just static mockups.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
     <div class="project-card clickable reveal" onclick="openEvidence('nmap-visualizer')">
       <span class="project-tag">Web Development · Data Viz</span>
       <div class="project-name">Nmap Visualizer &amp; Log Analyzer</div>
       <p class="project-desc">A frontend dashboard that turns raw Nmap scan output into an interactive executive dashboard — a force-directed network map, risk-scored host table, and live filtering, built with React, Recharts, and vis.js.</p>
+      <p class="project-why">Why: raw Nmap output is unreadable at a glance — wanted to turn a scan into something a non-technical stakeholder could scan in seconds.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
-    <div class="project-card clickable reveal" onclick="openEvidence('addu-nation')">
-      <span class="project-tag">Web Development · UI/UX</span>
-      <div class="project-name">ADDU Nation — Alumni Portal</div>
-      <p class="project-desc">A single-page alumni community platform for Ateneo de Davao University, built with AngularJS. Started as a Figma prototype ("Making Stories into Screens") and was fully built out into a working web app. Lets alumni connect, donate to causes, access academic documents, and explore careers, with an admin side for managing submissions and campaigns. Built as a PWA (service worker + manifest) — installable as an app, fully responsive, and works offline. Pure frontend showcase — no backend, so no data is actually saved.</p>
+    <div class="project-card clickable reveal" onclick="openEvidence('schedule-builder')">
+      <span class="project-tag">Web Development · Tool</span>
+      <div class="project-name">Schedule Builder</div>
+      <p class="project-desc">A tool that turns pasted class schedules into a clean, accurate weekly calendar — with minimalist, colorful, coquette, and cute style options and a custom color picker.</p>
+      <p class="project-why">Why: manually rebuilding a weekly calendar from an enrollment page every semester was tedious and error-prone.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
     <div class="project-card clickable reveal" onclick="openEvidence('pinterest-app')">
       <span class="project-tag">Web Development</span>
       <div class="project-name">Pinterest-Inspired App</div>
       <p class="project-desc">A visually-driven image board web application inspired by Pinterest, featuring a masonry grid layout, pinning functionality, and a clean responsive UI.</p>
+      <p class="project-why">Why: masonry layouts and image-heavy UIs are deceptively hard to get right responsively — wanted the practice.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
     <div class="project-card clickable reveal" onclick="openEvidence('marketing-threshold')">
       <span class="project-tag">GUI Application</span>
       <div class="project-name">Marketing Threshold System</div>
       <p class="project-desc">A Java-based desktop GUI application built in Apache NetBeans for analyzing and managing marketing threshold data with visual reporting.</p>
+      <p class="project-why">Why: coursework project to apply OOP and desktop GUI design outside the browser.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
     <div class="project-card clickable reveal" onclick="openEvidence('student-enrollment')">
       <span class="project-tag">Web Development · AI</span>
       <div class="project-name">Student Enrollment System</div>
       <p class="project-desc">A full-stack web enrollment system with AI functionality built using HTML, CSS, JavaScript, and Python — with a hybrid SQL + MongoDB database, featuring smart recommendations and automated student data processing.</p>
+      <p class="project-why">Why: wanted hands-on experience connecting a real backend, two database types, and a recommendation feature end to end.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
     <div class="project-card clickable reveal" onclick="openEvidence('pomotask')">
       <span class="project-tag">Productivity App</span>
       <div class="project-name">Simple Time Management App</div>
       <p class="project-desc">A Pomodoro-based time management app with task tracking, focus timer, and break intervals to boost productivity and study habits.</p>
+      <p class="project-why">Why: needed a study timer that adapted break suggestions to the task type, not just a generic countdown.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
     <div class="project-card clickable reveal" onclick="openEvidence('portfolio-site')">
       <span class="project-tag">Web Development</span>
       <div class="project-name">Personal Portfolio Website</div>
       <p class="project-desc">A responsive personal portfolio site built with HTML, CSS, and JavaScript, showcasing academic work and technical skills.</p>
+      <p class="project-why">Why: this site — wanted full control over how my work is presented instead of using a template builder.</p>
       <span class="project-link">View Project Evidence →</span>
     </div>
   </div>
@@ -1005,7 +1063,7 @@
         <li>Team Collaboration</li>
         <li>Time Management</li>
         <li>Attention to Detail</li>
-        <li>Continuous Learning</li>
+        <li>Performance Optimization</li>
       </ul>
     </div>
   </div>
@@ -1237,6 +1295,13 @@
       <div class="evidence-title">Student Enrollment System</div>
       <p class="evidence-desc">A full-stack enrollment system built with an HTML/CSS/JavaScript frontend and a Python backend, backed by a hybrid database setup — an SQL database for structured records like student profiles, course offerings, and enrollment transactions, and MongoDB for more flexible, document-based data such as grade encoding and evaluation results. On top of the standard enroll/view/manage workflow, it includes an AI-assisted recommendation feature that processes student data (like completed courses and standing) to suggest suitable subjects or sections automatically, instead of requiring manual advising for every case.</p>
       <p class="evidence-desc">Unlike the browser-based projects above, this one isn't something that can just run off a static file — it depends on a Python backend and a live database connection, so there's no way to embed a working version directly on this site. Rather than show static screenshots that only capture one screen at a time (and wouldn't really demonstrate how the backend, database, and AI logic connect), the full project — Python files, database schema, and frontend — is packaged as a ZIP so anyone interested can download it, look through the actual code, and run it locally themselves.</p>
+      <div class="architecture-summary">
+        <div class="arch-row"><span class="arch-label">Frontend</span><span class="arch-value">HTML, CSS, JavaScript — enrollment forms, student views, admin dashboard</span></div>
+        <div class="arch-row"><span class="arch-label">Backend</span><span class="arch-value">Python — handles requests, business logic, and the recommendation engine</span></div>
+        <div class="arch-row"><span class="arch-label">SQL Database</span><span class="arch-value">Structured records: student profiles, course offerings, enrollment transactions</span></div>
+        <div class="arch-row"><span class="arch-label">MongoDB</span><span class="arch-value">Flexible, document-based data: grade encoding and evaluation results</span></div>
+        <div class="arch-row"><span class="arch-label">AI Feature</span><span class="arch-value">Reads a student's completed courses and standing to auto-suggest suitable subjects/sections</span></div>
+      </div>
       <div class="evidence-demo-bar">
         <a href="projects/student-enrollment-system.zip" download class="code-btn">Download Project (.zip) ↓</a>
         <span class="evidence-demo-note">Requires Python and a local database setup to run — see the included README for setup steps.</span>
