@@ -467,6 +467,14 @@
       body{ padding:2.5vh 4vw 5vh; }
       #exportArea{ padding:.9rem; }
     }
+    .editor-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;}
+    .editor-fields label{display:flex;flex-direction:column;gap:.35rem;font-size:.78rem;color:var(--muted);min-width:0;}
+    .editor-fields input{width:100%;padding:.6rem;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg);color:var(--text);font:inherit;font-size:16px;}
+    .editor-fields textarea{min-height:90px;font-size:16px;}
+    .editor-schedule{grid-column:1/-1;}
+    .preview .edit-subject{padding:.35rem .6rem;white-space:nowrap;}
+    #reviewWarnings{white-space:pre-line;overflow-wrap:anywhere;}
+    @media(max-width:640px){#rawInput{font-size:16px;}}
   </style>
 </head>
 <body data-theme="minimalist">
@@ -507,6 +515,19 @@ IS 3149&#9;TECHNOPRENEURSHIP 1&#9;* 10:30A-12:00P F612 TTh * 3:30P-5:30P F612 F 
     <div style="overflow-x:auto;">
       <table class="preview" id="previewTable"></table>
     </div>
+    <div class="parse-warning hidden" id="reviewWarnings" role="status"></div>
+    <div class="row"><button class="btn secondary" id="addSubjectBtn" type="button">+ Add missing subject</button></div>
+    <form id="subjectEditor" class="hidden" style="margin-top:1rem; border:1px solid var(--border); padding:1rem; border-radius:var(--radius);">
+      <h3 class="sub-h" id="editorHeading" style="margin-top:0;">Add subject</h3>
+      <div class="editor-fields">
+        <label>Subject code<input id="editCode" required placeholder="e.g. MATH 101"></label>
+        <label>Descriptive title<input id="editTitle" required placeholder="e.g. Mathematics"></label>
+        <label>Units (optional)<input id="editUnits" placeholder="e.g. 3/5"></label>
+        <label class="editor-schedule">Schedule (leave blank for TBA)<textarea id="editSchedule" placeholder="* 7:30A-9:00A F612 MW *&#10;* 9:30A-11:30A F612 F *"></textarea></label>
+      </div>
+      <div class="parse-warning hidden" id="editorWarning" role="alert"></div>
+      <div class="row"><button class="btn" type="submit">Save subject</button><button class="btn ghost" id="cancelEditor" type="button">Cancel</button></div>
+    </form>
     <div class="row">
       <button class="btn secondary" id="backTo1">← Edit Input</button>
       <button class="btn" id="toStep3">Looks Good →</button>
@@ -629,12 +650,20 @@ function showToast(msg){
 })();
 
 /* ============================= PARSING ============================= */
+function normalizeScheduleText(text){
+  return String(text || '').normalize('NFKC')
+    .replace(/\r\n?|[\u2028\u2029]/g,'\n')
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'')
+    .replace(/[\u00A0\u202F]/g,' ')
+    .replace(/[\u2010-\u2015\u2212]/g,'-')
+    .replace(/[∗＊]/g,'*');
+}
 function parseTime(str){
-  const m = str.match(/(\d{1,2}):(\d{2})\s*([APap])/);
+  const m = String(str).trim().match(/^(\d{1,2}):(\d{2})\s*([AP])\.?M?\.?$/i) || String(str).trim().match(/^(\d{1,2}):(\d{2})$/);
   if(!m) return null;
-  let h = parseInt(m[1],10); const min = parseInt(m[2],10); const ap = m[3].toUpperCase();
-  if(ap==='P' && h!==12) h+=12;
-  if(ap==='A' && h===12) h=0;
+  let h = Number(m[1]), min = Number(m[2]);
+  if(min>59 || (m[3] ? h<1 || h>12 : h>23)) return null;
+  if(m[3]) h = h%12 + (m[3].toUpperCase()==='P' ? 12 : 0);
   return h*60+min;
 }
 function formatTime(mins){
@@ -657,100 +686,138 @@ function formatHour(mins){
   let h12 = h%12; if(h12===0) h12=12;
   return h12+ap;
 }
+const TIME_PART = '\\d{1,2}:\\d{2}(?:[ \\t]*[AP]\\.?M?\\.?(?![A-Za-z]))?';
+const RANGE_SOURCE = '('+TIME_PART+')\\s*-\\s*('+TIME_PART+')';
+function rangeRegex(){ return new RegExp(RANGE_SOURCE,'gi'); }
 function parseDays(str){
-  const days=[]; let s=str;
-  while(s.length){
-    if(s.startsWith('Th')){days.push('Thu'); s=s.slice(2); continue;}
-    if(s.startsWith('Su')){days.push('Sun'); s=s.slice(2); continue;}
-    if(s.startsWith('Sa')){days.push('Sat'); s=s.slice(2); continue;}
-    const c=s[0];
-    const map={M:'Mon',T:'Tue',W:'Wed',F:'Fri',S:'Sat'};
-    if(map[c]) days.push(map[c]);
-    s=s.slice(1);
+  const map = {MONDAY:'Mon',MON:'Mon',MO:'Mon',M:'Mon',TUESDAY:'Tue',TUES:'Tue',TUE:'Tue',TU:'Tue',T:'Tue',WEDNESDAY:'Wed',WED:'Wed',WE:'Wed',W:'Wed',THURSDAY:'Thu',THURS:'Thu',THUR:'Thu',THU:'Thu',TH:'Thu',R:'Thu',FRIDAY:'Fri',FRI:'Fri',FR:'Fri',F:'Fri',SATURDAY:'Sat',SAT:'Sat',SA:'Sat',S:'Sat',SUNDAY:'Sun',SUN:'Sun',SU:'Sun'};
+  const keys = Object.keys(map).sort((a,b)=>b.length-a.length);
+  const days = [];
+  let remaining = String(str).toUpperCase().replace(/[\s,\/&+.-]/g,'');
+  while(remaining){
+    const token = keys.find(k=>remaining.startsWith(k));
+    if(!token) return [];
+    if(!days.includes(map[token])) days.push(map[token]);
+    remaining = remaining.slice(token.length);
   }
   return days;
 }
 function parseSession(seg){
-  const m = seg.match(/^(\d{1,2}:\d{2}\s*[APap][Mm]?)\s*-\s*(\d{1,2}:\d{2}\s*[APap][Mm]?)\s*(.*)$/);
+  const m = normalizeScheduleText(seg).trim().match(new RegExp('^'+RANGE_SOURCE+'\\s*([\\s\\S]*)$','i'));
   if(!m) return null;
-  const start = parseTime(m[1]), end = parseTime(m[2]);
-  const rest = m[3].trim();
+  let start = parseTime(m[1]), end = parseTime(m[2]);
+  // Support a shared AM/PM suffix, choosing a start before the stated end.
+  if(!/[AP]/i.test(m[1]) && /[AP]/i.test(m[2]) && start!==null && end!==null && start<12*60){
+    const sameHalf = parseTime(m[1]+(/[P]/i.test(m[2])?'P':'A'));
+    if(sameHalf!==null && sameHalf<end) start=sameHalf;
+  }
+  if(start===null || end===null || end<=start) return null;
+  const rest = m[3].replace(/^[\s*,;|]+|[\s*,;|]+$/g,'').trim();
   const tokens = rest.split(/\s+/).filter(Boolean);
-  let daysToken = tokens.length ? tokens[tokens.length-1] : '';
-  let room = tokens.slice(0,-1).join(' ');
-  if(!/^[A-Za-z]+$/.test(daysToken)){ room = rest; daysToken=''; }
-  const days = parseDays(daysToken);
-  if(start==null || end==null || days.length===0) return null;
-  return {start, end, room, days};
+  // Find a valid day suffix, allowing "M W", "Mon / Wed", and "TTh".
+  for(let i=0;i<tokens.length;i++){
+    const days = parseDays(tokens.slice(i).join(' '));
+    if(days.length) return {start,end,room:tokens.slice(0,i).join(' ').replace(/[,;|]+$/,'').trim(),days};
+  }
+  return null;
 }
 function extractUnits(str){
-  const slash = str.match(/(\d+)\s*\/\s*(\d+)/);
-  if(slash) return slash[0];
-  const dec = str.match(/^\(?\s*(\d+(?:\.\d+)?)\s*\)?$/);
-  if(dec) return dec[1];
-  return '';
+  const m = String(str).trim().match(/^(?:\(?\s*)(\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?)\s*\)?$/);
+  return m ? m[1].replace(/\s/g,'') : '';
 }
-
+function parseSessions(text){
+  const source = normalizeScheduleText(text).trim();
+  const matches = Array.from(source.matchAll(rangeRegex()));
+  const sessions = [], issues = [];
+  matches.forEach((m,i)=>{
+    const end = i+1<matches.length ? matches[i+1].index : source.length;
+    const segment = source.slice(m.index,end).split('*')[0].replace(/\s+\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?\s*$/,'').trim();
+    const ses = parseSession(segment);
+    if(ses){
+      if(!sessions.some(s=>JSON.stringify(s)===JSON.stringify(ses))) sessions.push(ses);
+    }else issues.push('Could not read session: '+segment);
+  });
+  if(!matches.length && source && !/^[\s*]*(?:TBA|TBD|ARRANGED|TO BE ANNOUNCED|NO SCHEDULE|ONLINE|ASYNC(?:HRONOUS)?|[-–])?[\s*]*$/i.test(source)) issues.push('No valid time range found: '+source);
+  return {sessions,issues};
+}
+// Subject codes are not tied to any department. A single digit is accepted
+// with a separated prefix; compact codes use at least two digits.
+const CODE_SOURCE = '(?:[A-Z][A-Z0-9]{0,11}[ \\t-]+\\d{1,5}(?:[A-Z]{1,3}|-[A-Z0-9]{1,4})?|[A-Z]{1,12}\\d{2,5}(?:[A-Z]{1,3}|-[A-Z0-9]{1,4})?)';
+const CODE_START = new RegExp('^('+CODE_SOURCE+')(?=$|[\\s,;|:*])','i');
+function cleanRowPrefix(line){
+  return line.replace(/^\s*(?:(?:[○●◯◉☐☑☒✓✔•▪◻◼]|\[\s*[xX]?\s*\]|\(\s*[xX]?\s*\)|\bon\b|\btrue\b|\bfalse\b)[\s,;|]*)+/i,'').replace(/^[\s,;|]+/,'');
+}
+function csvToTabs(text){
+  // Decode actual CSV rows, including quoted titles containing commas.
+  if(!/(?:^|\n)\s*"?(?:SUBJ\.?\s*(?:NO\.?|CODE)|SUBJECT CODE|[A-Z][A-Z0-9 -]*\d[A-Z0-9-]*)"?\s*,/i.test(text)) return text;
+  let out='', field='', quoted=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='"'){
+      if(quoted && text[i+1]==='"'){field+='"';i++;}
+      else if(quoted || field.trim()==='') quoted=!quoted;
+      else field+=c;
+    }else if(!quoted && (c===',' || c==='\n')){out+=field+(c===','?'\t':'\n');field='';}
+    else field+=c;
+  }
+  return out+field;
+}
 function parseScheduleText(text){
-  const lines = text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
-  const subjects = [];
-  const codeRe = /^([A-Z]{2,6}\s?\d{2,4}[A-Za-z]?)\b/;
+  let source = csvToTabs(normalizeScheduleText(text));
+  // A mobile selection may place the table header and the first subject on
+  // the same line. Remove just the header, never the entire subject row.
+  source = source.replace(/(^|\n)[\t ]*(?:SUBJ(?:ECT)?\.?[\t ]*(?:NO\.?|CODE|NUMBER)?)[\t ,|]+(?:DESCRIPTIVE[\t ]+)?TITLE[\t ,|]+SCHEDULE[\t ,|]+UNITS?(?:[\t ,|]+REQUIRED)?[\t ,|]*/gi,'$1');
+  // Also handle a selection flattened into one line by the mobile clipboard.
+  const boundary = new RegExp('(\\d+\\s*\\/\\s*\\d+|\\*)[ \\t]+(?=(?:[○●◯◉☐☑☒✓✔•]\\s*|on\\s+)?'+CODE_SOURCE+'(?=$|[\\s,;|:*]))','gi');
+  source = source.replace(boundary,'$1\n');
+  const rows = [], warnings = [];
   let pending = null;
-
-  function flushPending(){
-    if(pending){ subjects.push(pending); pending = null; }
-  }
-
-  for(const line of lines){
-    if(/SUBJ/i.test(line) && /(DESCRIPTIVE|SCHEDULE|TITLE)/i.test(line)) continue;
-
-    const hasSchedule = /\*[\s\S]*\*/.test(line);
-    const codeMatch = line.match(codeRe);
-
-    if(codeMatch && hasSchedule){
-      flushPending();
-      const scheduleMatch = line.match(/\*[\s\S]*\*/);
-      const beforeSchedule = line.slice(0, scheduleMatch.index);
-      const afterSchedule = line.slice(scheduleMatch.index + scheduleMatch[0].length);
-      const code = codeMatch[1].replace(/\s+/g,' ').trim();
-      let title = beforeSchedule.slice(codeMatch[0].length).trim();
-      title = title.replace(/^[\t\s\-–:]+/, '').trim();
-      if(!title) title = '(Untitled Subject)';
-      const sessions = [];
-      const segs = scheduleMatch[0].split('*').map(s=>s.trim()).filter(Boolean);
-      segs.forEach(seg=>{ const s = parseSession(seg); if(s) sessions.push(s); });
-      const units = extractUnits(afterSchedule);
-      subjects.push({code, title, sessions, units});
-      continue;
-    }
-
-    if(codeMatch && !hasSchedule){
-      flushPending();
-      let title = line.slice(codeMatch[0].length).trim();
-      title = title.replace(/^[\t\s\-–:]+/, '').trim();
-      pending = { code: codeMatch[1].replace(/\s+/g,' ').trim(), title: title || '(Untitled Subject)', sessions: [], units: '' };
-      continue;
-    }
-
-    if(hasSchedule && pending){
-      const scheduleMatch = line.match(/\*[\s\S]*\*/);
-      const segs = scheduleMatch[0].split('*').map(s=>s.trim()).filter(Boolean);
-      segs.forEach(seg=>{ const s = parseSession(seg); if(s) pending.sessions.push(s); });
-      continue;
-    }
-
-    if(pending){
-      const units = extractUnits(line);
-      if(units){
-        pending.units = units;
-        flushPending();
-        continue;
+  for(const original of source.split('\n')){
+    const line = cleanRowPrefix(original.trim());
+    if(!line || /^(?:SUBJ(?:ECT)?\.?\s*(?:NO\.?|CODE|NUMBER)?|DESCRIPTIVE TITLE|TITLE|SCHEDULE|UNITS?|REQUIRED|REMARKS)\s*[:.]?$/i.test(line)) continue;
+    if(/^REMARKS\s*:/i.test(line)) break;
+    const m = line.match(CODE_START);
+    if(m){
+      const rest = line.slice(m[0].length).replace(/^[\s,;|:\-]+/,'');
+      // A vertical clipboard may put the title on its own line. Do not
+      // mistake a title like "ACCOUNTING 1" for another subject code.
+      if(pending && !pending.parts.join(' ').trim() && !rangeRegex().test(rest) && !rest && !/\t/.test(original)){
+        pending.parts.push(line); continue;
       }
-    }
+      if(pending) rows.push(pending);
+      pending = {code:m[1].replace(/\s+/g,' ').toUpperCase(),parts:[rest]};
+    }else if(pending){pending.parts.push(line);}
+    else warnings.push('Unrecognized text before first subject: '+line.slice(0,140));
   }
-  flushPending();
+  if(pending) rows.push(pending);
+  const subjects=[];
+  rows.forEach(row=>{
+    let body = row.parts.join(' ').trim();
+    const lastPart = row.parts.length>1 ? extractUnits(row.parts[row.parts.length-1]) : '';
+    if(lastPart) body = row.parts.slice(0,-1).join(' ').trim()+'\t'+lastPart;
+    let units='';
+    const unitMatch=body.match(/(?:^|\s|\*)(\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?)\s*$/) || body.match(/\*\s*(\d+(?:\.\d+)?)\s*$/) || body.match(/\t\s*(\d+(?:\.\d+)?)\s*$/);
+    if(unitMatch){units=extractUnits(unitMatch[1]);body=body.slice(0,unitMatch.index+(unitMatch[0].startsWith('*')?1:0)).trim();}
+    const firstRange = rangeRegex().exec(body);
+    const star = body.indexOf('*');
+    const tba = /(?:^|\s)(TBA|TBD|TO BE ANNOUNCED|NO SCHEDULE|ARRANGED)\s*$/i.exec(body);
+    const cut = star>=0 && (!firstRange || star<firstRange.index) ? star : firstRange ? firstRange.index : tba ? tba.index : body.length;
+    const title = body.slice(0,cut).replace(/^[\s,;|:-]+|[\s,;|:-]+$/g,'') || '(Untitled Subject)';
+    const schedule = body.slice(cut);
+    const result = parseSessions(schedule);
+    warnings.push(...result.issues.map(issue=>row.code+': '+issue));
+    if(title==='(Untitled Subject)') warnings.push(row.code+': Subject title is missing.');
+    const existing = subjects.find(s=>s.code===row.code);
+    if(existing){
+      result.sessions.forEach(s=>{if(!existing.sessions.some(x=>JSON.stringify(x)===JSON.stringify(s))) existing.sessions.push(s);});
+      if(existing.title==='(Untitled Subject)') existing.title=title;
+      if(!existing.units) existing.units=units;
+    }else subjects.push({code:row.code,title,sessions:result.sessions,units});
+  });
+  parseScheduleText.warnings=warnings;
   return subjects;
 }
+
 
 /* ============================= COLOR UTILS ============================= */
 function hexToHsl(hex){
@@ -866,7 +933,7 @@ let state = {
   layout: 'grid',
   accent: '#5c7360',
   accentHsl: hexToHsl('#5c7360'),
-  colorOverrides: {},
+  colorOverrides: Object.create(null),
   sessionColorOverrides: {},
   sessionLabelOverrides: {}
 };
@@ -909,11 +976,12 @@ document.getElementById('parseBtn').addEventListener('click', ()=>{
   if(subjects.length===0){
     warn.textContent = "Couldn't find any subjects in that text. Make sure each line has a subject code, and a schedule wrapped in asterisks, e.g. * 1:30P-3:00P F410 MW *.";
     warn.classList.remove('hidden');
-    return;
-  }
-  warn.classList.add('hidden');
+    if(!text.trim()) return;
+  } else warn.classList.add('hidden');
   state.subjects = subjects;
-  state.colorOverrides = {};
+  state.parseWarnings = parseScheduleText.warnings || [];
+  closeSubjectEditor();
+  state.colorOverrides = Object.create(null);
   state.sessionColorOverrides = {};
   state.sessionLabelOverrides = {};
   renderPreview(subjects);
@@ -921,19 +989,72 @@ document.getElementById('parseBtn').addEventListener('click', ()=>{
 });
 
 /* ============================= STEP 2: REVIEW ============================= */
+let editingSubjectIndex = -1;
 function renderPreview(subjects){
-  document.getElementById('reviewCount').textContent = `Found ${subjects.length} subject${subjects.length===1?'':'s'}. Check the sessions look right, then continue.`;
+  const meetings = subjects.reduce((n,s)=>n+s.sessions.reduce((k,ses)=>k+ses.days.length,0),0);
+  document.getElementById('reviewCount').textContent = `Found ${subjects.length} subject${subjects.length===1?'':'s'} · ${meetings} weekly class meeting${meetings===1?'':'s'}. Compare this count with your enrollment checklist. Edit any subject or add missing ones before continuing.`;
   const table = document.getElementById('previewTable');
-  let html = `<tr><th>Code</th><th>Title</th><th>Sessions</th><th>Units</th></tr>`;
-  subjects.forEach(s=>{
+  let html = `<tr><th>Code</th><th>Title</th><th>Sessions</th><th>Units</th><th>Action</th></tr>`;
+  subjects.forEach((s,i)=>{
     const sess = s.sessions.length
-      ? s.sessions.map(ses=>`<span class="sess-line">${ses.days.join('/')} · ${formatTime(ses.start)}–${formatTime(ses.end)} · ${ses.room||'TBA'}</span>`).join('')
+      ? s.sessions.map(ses=>`<span class="sess-line">${ses.days.join('/')} · ${formatTime(ses.start)}–${formatTime(ses.end)} · ${escapeHtml(ses.room||'TBA')}</span>`).join('')
       : `<span class="sess-line">No schedule found (TBA)</span>`;
-    html += `<tr><td class="code-pill">${s.code}</td><td>${s.title}</td><td>${sess}</td><td>${s.units||'—'}</td></tr>`;
+    html += `<tr><td class="code-pill">${escapeHtml(s.code)}</td><td>${escapeHtml(s.title)}</td><td>${sess}</td><td>${escapeHtml(s.units||'—')}</td><td><button class="btn ghost edit-subject" type="button" data-index="${i}">Edit</button></td></tr>`;
   });
   table.innerHTML = html;
+  table.querySelectorAll('.edit-subject').forEach(btn=>btn.addEventListener('click',()=>openSubjectEditor(Number(btn.dataset.index))));
+  const warnings = [...(state.parseWarnings||[])];
+  const unscheduled = subjects.filter(s=>!s.sessions.length).map(s=>s.code);
+  if(unscheduled.length) warnings.push('No timed sessions: '+unscheduled.join(', ')+'. Edit these if your checklist has class times.');
+  const byDay={};
+  subjects.forEach(s=>s.sessions.forEach(ses=>ses.days.forEach(d=>{(byDay[d]||(byDay[d]=[])).push({code:s.code,...ses});})));
+  const conflicts = new Set();
+  Object.keys(byDay).forEach(day=>{const entries=byDay[day];entries.forEach((a,i)=>entries.slice(i+1).forEach(b=>{if(a.start<b.end && b.start<a.end) conflicts.add(day+': '+a.code+' / '+b.code);}));});
+  if(conflicts.size) warnings.push('Overlapping classes (use Agenda List or Compact Table to see both): '+Array.from(conflicts).join('; '));
+  const notice=document.getElementById('reviewWarnings');
+  notice.textContent=warnings.join('\n');
+  notice.classList.toggle('hidden',!warnings.length);
+  document.getElementById('toStep3').disabled=!subjects.length;
 }
-document.getElementById('backTo1').addEventListener('click', ()=>goToStep(1));
+function openSubjectEditor(index){
+  editingSubjectIndex=index;
+  const subject=state.subjects[index];
+  document.getElementById('editorHeading').textContent=subject?'Edit subject':'Add subject';
+  document.getElementById('editCode').value=subject?subject.code:'';
+  document.getElementById('editTitle').value=subject?subject.title:'';
+  document.getElementById('editUnits').value=subject?subject.units:'';
+  document.getElementById('editSchedule').value=subject?subject.sessions.map(s=>`* ${formatTimeFull(s.start)}-${formatTimeFull(s.end)} ${s.room} ${s.days.join(' ')} *`).join('\n'):'';
+  document.getElementById('editorWarning').classList.add('hidden');
+  document.getElementById('subjectEditor').classList.remove('hidden');
+  document.getElementById('toStep3').disabled=true;
+  document.getElementById('editCode').focus();
+}
+function closeSubjectEditor(){
+  editingSubjectIndex=-1;
+  document.getElementById('subjectEditor').classList.add('hidden');
+  document.getElementById('toStep3').disabled=!state.subjects.length;
+}
+document.getElementById('addSubjectBtn').addEventListener('click',()=>openSubjectEditor(-1));
+document.getElementById('cancelEditor').addEventListener('click',closeSubjectEditor);
+document.getElementById('subjectEditor').addEventListener('submit',e=>{
+  e.preventDefault();
+  const code=normalizeScheduleText(document.getElementById('editCode').value).trim().replace(/\s+/g,' ').toUpperCase();
+  const title=document.getElementById('editTitle').value.trim();
+  const units=document.getElementById('editUnits').value.trim();
+  const result=parseSessions(document.getElementById('editSchedule').value);
+  const warning=document.getElementById('editorWarning');
+  const errors=[...result.issues];
+  if(!code||!title) errors.push('Enter a subject code and title.');
+  if(state.subjects.some((s,i)=>i!==editingSubjectIndex&&s.code===code)) errors.push('This code already exists. Edit that subject to add sessions.');
+  if(errors.length){warning.textContent=errors.join(' ');warning.classList.remove('hidden');return;}
+  const old=state.subjects[editingSubjectIndex];
+  const subject={code,title,units,sessions:result.sessions};
+  if(old){state.subjects[editingSubjectIndex]=subject; state.parseWarnings=(state.parseWarnings||[]).filter(w=>!w.startsWith(old.code+':'));}
+  else state.subjects.push(subject);
+  closeSubjectEditor();
+  renderPreview(state.subjects);
+});
+document.getElementById('backTo1').addEventListener('click', ()=>{closeSubjectEditor();goToStep(1);});
 document.getElementById('toStep3').addEventListener('click', ()=>{
   goToStep(3);
   renderOutput();
@@ -1085,7 +1206,7 @@ document.getElementById('startOverBtn').addEventListener('click', ()=>{
   goToStep(1);
 });
 document.getElementById('resetColorsBtn').addEventListener('click', ()=>{
-  state.colorOverrides = {};
+  state.colorOverrides = Object.create(null);
   state.sessionColorOverrides = {};
   renderOutput();
   showToast('All custom colors reset — back to the generated palette.');
@@ -1293,7 +1414,7 @@ const GRID_RIGHT_PAD = 22;
 
 function buildColorMap(subjects){
   const palette = makePalette(state.accent, Math.max(subjects.length,1), state.theme);
-  const colorMap = {}; let colorIdx = 0;
+  const colorMap = Object.create(null); let colorIdx = 0;
   subjects.forEach(sub=>{
     if(!(sub.code in colorMap)){
       colorMap[sub.code] = palette[colorIdx % palette.length];
@@ -1459,7 +1580,7 @@ function renderWeeklyGrid(subjects, colorMap){
         block.style.color = textColorFor(bg);
         block.title = 'Tap to give just this block its own color or text';
         const displayLabel = resolveBlockLabel(sub.code, sessionIdx, d, sub.title);
-        block.innerHTML = `<div class="sb-code">${icon}${sub.code}</div><div class="sb-title">${escapeHtml(displayLabel)}</div><div class="sb-meta">${ses.room||'TBA'} · ${formatTime(ses.start)}–${formatTime(ses.end)}</div>`;
+        block.innerHTML = `<div class="sb-code">${icon}${escapeHtml(sub.code)}</div><div class="sb-title">${escapeHtml(displayLabel)}</div><div class="sb-meta">${escapeHtml(ses.room||'TBA')} · ${formatTime(ses.start)}–${formatTime(ses.end)}</div>`;
         block.addEventListener('click', (e)=>{
           e.stopPropagation();
           openBlockPicker(key, bg, `${sub.code} · ${d} ${formatTime(ses.start)}–${formatTime(ses.end)}`, sub.title, e.clientX, e.clientY);
@@ -1506,7 +1627,7 @@ function renderAgendaList(subjects, colorMap){
       item.title = 'Tap to give just this session its own color or text';
       const agendaLabel = resolveBlockLabel(sub.code, sessionIdx, d, sub.title);
       item.innerHTML = `<span class="agenda-time">${formatTimeFull(ses.start)}–${formatTimeFull(ses.end)}</span>
-        <span class="agenda-info"><span class="agenda-code">${icon}${sub.code}</span> — <span class="agenda-title">${escapeHtml(agendaLabel)}</span><br/><span class="agenda-room">${ses.room||'TBA'}</span></span>`;
+        <span class="agenda-info"><span class="agenda-code">${icon}${escapeHtml(sub.code)}</span> — <span class="agenda-title">${escapeHtml(agendaLabel)}</span><br/><span class="agenda-room">${escapeHtml(ses.room||'TBA')}</span></span>`;
       item.addEventListener('click', (e)=>{
         e.stopPropagation();
         openBlockPicker(key, bg, `${sub.code} · ${d} ${formatTime(ses.start)}–${formatTime(ses.end)}`, sub.title, e.clientX, e.clientY);
@@ -1530,7 +1651,7 @@ function renderCompactTable(subjects, colorMap){
       const bg = state.colorOverrides[sub.code] || colorMap[sub.code];
       const tr = document.createElement('tr');
       tr.style.background = bg+'22';
-      tr.innerHTML = `<td style="border-left-color:${bg};">${icon}${sub.code}</td><td>${sub.title}</td><td colspan="3">TBA</td><td>${sub.units||'—'}</td>`;
+      tr.innerHTML = `<td style="border-left-color:${bg};">${icon}${escapeHtml(sub.code)}</td><td>${escapeHtml(sub.title)}</td><td colspan="3">TBA</td><td>${escapeHtml(sub.units||'—')}</td>`;
       tr.querySelector('td').style.cursor='pointer';
       tr.querySelector('td').title = 'Tap to color this row';
       tr.querySelector('td').addEventListener('click', (e)=>{
@@ -1548,12 +1669,12 @@ function renderCompactTable(subjects, colorMap){
         tr.style.background = bg+'22';
         const showLabel = sessionIdx===0 && dIdx===0;
         tr.innerHTML = `
-          <td style="border-left-color:${bg};">${showLabel ? icon+sub.code : ''}</td>
-          <td>${showLabel ? sub.title : ''}</td>
+          <td style="border-left-color:${bg};">${showLabel ? icon+escapeHtml(sub.code) : ''}</td>
+          <td>${showLabel ? escapeHtml(sub.title) : ''}</td>
           <td>${d}</td>
           <td>${formatTime(ses.start)}–${formatTime(ses.end)}</td>
-          <td>${ses.room||'TBA'}</td>
-          <td>${showLabel ? (sub.units||'—') : ''}</td>`;
+          <td>${escapeHtml(ses.room||'TBA')}</td>
+          <td>${showLabel ? escapeHtml(sub.units||'—') : ''}</td>`;
         const firstCell = tr.querySelector('td');
         firstCell.style.cursor='pointer';
         firstCell.title = 'Tap to give just this row its own color';
@@ -1576,7 +1697,7 @@ function renderLegend(subjects, colorMap){
     const bg = state.colorOverrides[s.code] || colorMap[s.code];
     const item = document.createElement('div');
     item.className='legend-item';
-    item.innerHTML = `<span class="legend-swatch" style="background:${bg}"></span> <strong>${s.code}</strong>&nbsp;<span class="legend-title">${s.title}</span>`;
+    item.innerHTML = `<span class="legend-swatch" style="background:${bg}"></span> <strong>${escapeHtml(s.code)}</strong>&nbsp;<span class="legend-title">${escapeHtml(s.title)}${s.sessions.length?'':' (TBA)'}</span>`;
     const picker = document.createElement('input');
     picker.type = 'color';
     picker.value = bg.length===7 ? bg : '#5c7360';
